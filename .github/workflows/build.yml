@@ -8,27 +8,57 @@ on:
 
 jobs:
   export:
-    name: Export Game
-    runs-on: ubuntu-latest
+    name: Export Game (${{ matrix.preset }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        preset: [Win64, Linux, Web]
+        include:
+          - preset: Win64
+            os: ubuntu-latest
+            output: build/Win64/zeroDollarOOTRemastered_win64.zip
+          - preset: Linux
+            os: ubuntu-latest
+            output: build/Linux/zeroDollarOOTRemastered_linux64.zip
+          - preset: Web
+            os: ubuntu-latest
+            output: build/Web/index.html
+          - preset: macOS
+            os: macos-latest
+            output: build/macOS/zeroDollarOOTRemastered_OSXarm.zip
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build with Godot
-        uses: godot-actions/godot-build@v1
+      - name: Set up Godot 4.7.2
+        uses: chickensoft-games/setup-godot@v2
         with:
-          godot_version: '4.7.2'
-          export_templates: true
-          export_preset: ${{ matrix.preset }}
-          project_path: ./
-          export_path: build/${{ matrix.preset }}.zip
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+
+      # The macOS preset is set to Xcode codesign with a personal identity
+      # that does not exist on GitHub runners. Switch to Godot's built-in
+      # ad-hoc signing for CI only; the committed preset is unchanged, so
+      # local exports still sign with the real identity. CI builds will be
+      # ad-hoc signed and not notarized (Gatekeeper will warn on download).
+      - name: Use ad-hoc signing for macOS CI export
+        if: matrix.preset == 'macOS'
+        run: |
+          sed -i '' 's/^codesign\/codesign=3$/codesign\/codesign=1/' export_presets.cfg
+          grep -n '^codesign/codesign=' export_presets.cfg
+
+      - name: Import project
+        run: godot --headless --import
+
+      - name: Export ${{ matrix.preset }}
+        run: |
+          mkdir -p "$(dirname "${{ matrix.output }}")"
+          godot --headless --export-release "${{ matrix.preset }}" "${{ matrix.output }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.preset }}
-          path: build/${{ matrix.preset }}.zip
+          path: build/${{ matrix.preset }}
+          if-no-files-found: error
