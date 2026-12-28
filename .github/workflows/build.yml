@@ -1,3 +1,4 @@
+---
 name: Build
 
 on:
@@ -23,9 +24,6 @@ jobs:
           - preset: Web
             os: ubuntu-latest
             output: build/Web/index.html
-          - preset: macOS
-            os: macos-latest
-            output: build/macOS/zeroDollarOOTRemastered_OSXarm.zip
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -36,17 +34,6 @@ jobs:
           version: 4.7.2
           use-dotnet: false
           include-templates: true
-
-      # The macOS preset is set to Xcode codesign with a personal identity
-      # that does not exist on GitHub runners. Switch to Godot's built-in
-      # ad-hoc signing for CI only; the committed preset is unchanged, so
-      # local exports still sign with the real identity. CI builds will be
-      # ad-hoc signed and not notarized (Gatekeeper will warn on download).
-      - name: Use ad-hoc signing for macOS CI export
-        if: matrix.preset == 'macOS'
-        run: |
-          sed -i '' 's/^codesign\/codesign=3$/codesign\/codesign=1/' export_presets.cfg
-          grep -n '^codesign/codesign=' export_presets.cfg
 
       - name: Import project
         run: godot --headless --import
@@ -61,4 +48,49 @@ jobs:
         with:
           name: ${{ matrix.preset }}
           path: build/${{ matrix.preset }}
+          if-no-files-found: error
+
+  # macOS exports on Fidget's self-hosted M1 MacBook runner instead of a
+  # hosted macOS runner (hosted capacity kept starving this job).
+  # SECURITY: never run this job for pull_request events. This is a public
+  # repo; a fork PR must not execute code on the self-hosted machine.
+  # Push to main and manual dispatch only.
+  export-macos:
+    name: Export Game (macOS)
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, macOS, ARM64, m1-macbook]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Godot 4.7.2
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.7.2
+          use-dotnet: false
+          include-templates: true
+
+      # The macOS preset is set to Xcode codesign with a personal identity
+      # that does not exist on CI runners. Switch to Godot's built-in
+      # ad-hoc signing for CI only; the committed preset is unchanged, so
+      # local exports still sign with the real identity. CI builds will be
+      # ad-hoc signed and not notarized (Gatekeeper will warn on download).
+      - name: Use ad-hoc signing for macOS CI export
+        run: |
+          sed -i '' 's/^codesign\/codesign=3$/codesign\/codesign=1/' export_presets.cfg
+          grep -n '^codesign/codesign=' export_presets.cfg
+
+      - name: Import project
+        run: godot --headless --import
+
+      - name: Export macOS
+        run: |
+          mkdir -p build/macOS
+          godot --headless --export-release "macOS" "build/macOS/zeroDollarOOTRemastered_OSXarm.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macOS
+          path: build/macOS
           if-no-files-found: error
