@@ -63,7 +63,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # setup-godot restores from GitHub's remote cache on every run and
+      # never checks whether Godot is already installed on this machine.
+      # On a self-hosted runner the install persists in ~/godot with the
+      # ~/bin/godot symlink and templates under ~/Library, so reuse it
+      # when the version matches and skip the download/restore entirely.
+      # First run on a fresh machine (or after a version bump, which
+      # changes both strings below) falls through to setup-godot as before.
+      - name: Check for local Godot 4.7.2
+        id: godot-local
+        run: |
+          if [ -x "$HOME/bin/godot" ] \
+            && "$HOME/bin/godot" --version | grep -q '^4\.7\.2\.stable' \
+            && [ -d "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable" ]; then
+            echo "Local Godot 4.7.2 and export templates found; skipping setup."
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            echo "$HOME/bin" >> "$GITHUB_PATH"
+          else
+            echo "Local Godot 4.7.2 not found; running setup-godot."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Godot 4.7.2
+        if: steps.godot-local.outputs.present != 'true'
         uses: chickensoft-games/setup-godot@v2
         with:
           version: 4.7.2
